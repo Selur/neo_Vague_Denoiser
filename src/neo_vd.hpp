@@ -17,6 +17,7 @@
 
 #include <numeric>
 #include <mutex>
+#include <condition_variable>
 #include "common.h"
 #include "core.h"
 #include "version.hpp"
@@ -45,8 +46,13 @@ struct VagueDenoiser final : Filter {
   void (*cast_from_pad)(EngineParams& ep, unsigned int thread_id, int plane, uint8_t* ptr, int depth, int stride, int width, int height);
   void (*filter)(EngineParams& ep, unsigned int thread_id, int plane, float * src, int src_stride_elements, int width, int height);
 
+  // Working buffers exist per slot; a frame takes a free slot and gives it back when done.
+  // The slot tables are sized once in Initialize and never resized afterwards: threads read
+  // their own slot without the mutex, so the tables must not move while frames are processed.
+  static constexpr unsigned int MAX_SLOTS = 256;
   std::mutex thread_check_mutex;
-  std::vector<bool> thread_id_store;
+  std::condition_variable slot_released;
+  std::vector<char> thread_id_store;
 
   const char* VSName() const override { return "VagueDenoiser"; }
   const char* AVSName() const override { return "neo_vd"; }
@@ -191,6 +197,15 @@ struct VagueDenoiser final : Filter {
     ep.tmpSizeBytes[1] =
     ep.tmpSizeBytes[2] = (32 + width_height_uv) * sizeof(float);
 
+    thread_id_store.assign(MAX_SLOTS, 0);
+    for (int p = 0; p < 3; p++) {
+      ep.padBuffer[p].assign(MAX_SLOTS, nullptr);
+      for (auto &&buffers : ep.tmpBuffer[p])
+        buffers.assign(MAX_SLOTS, nullptr);
+      for (auto &&sizes : ep.hvBuffer[p])
+        sizes.assign(MAX_SLOTS, std::vector<int>());
+    }
+
     ep.analysisLow = analysisLow;
     ep.analysisHigh = analysisHigh;
     ep.synthesisLow = synthesisLow;
@@ -233,29 +248,28 @@ struct VagueDenoiser final : Filter {
     unsigned int thread_id;
 
     {
-      std::lock_guard<std::mutex> lock(thread_check_mutex);
-      // Find empty slot
-      auto it = std::find(thread_id_store.begin(), thread_id_store.end(), false);
-      thread_id = static_cast<int>(std::distance(thread_id_store.begin(), it));
-      if (it == thread_id_store.end())
-        thread_id_store.push_back(false);
-      thread_id_store[thread_id] = true;
+      std::unique_lock<std::mutex> lock(thread_check_mutex);
+      // Find a free slot; with all of them taken, wait for one to come back.
+      auto it = std::find(thread_id_store.begin(), thread_id_store.end(), 0);
+      while (it == thread_id_store.end()) {
+        slot_released.wait(lock);
+        it = std::find(thread_id_store.begin(), thread_id_store.end(), 0);
+      }
+      thread_id = static_cast<unsigned int>(std::distance(thread_id_store.begin(), it));
+      thread_id_store[thread_id] = 1;
 
+      // The buffers of a slot are allocated when it is first used. Only the owner of the slot
+      // touches its entries, and the tables keep their size, so nothing moves under other threads.
       for (int p = 0; p < in_vi.Format.Planes; p++) {
         if (ep.process[p] == 3) {
-          while (ep.padBuffer[p].size() <= thread_id)
-            ep.padBuffer[p].push_back((float *)_aligned_malloc(ep.padSizeBytes[p], FRAME_ALIGN));
-          while (ep.tmpBuffer[p][0].size() <= thread_id) {
-            ep.tmpBuffer[p][0].push_back((float *)_aligned_malloc(ep.tmpSizeBytes[p], FRAME_ALIGN));
-            ep.tmpBuffer[p][1].push_back((float *)_aligned_malloc(ep.tmpSizeBytes[p], FRAME_ALIGN));
-            ep.tmpBuffer[p][2].push_back((float *)_aligned_malloc(ep.tmpSizeBytes[p], FRAME_ALIGN));
-          }
-          while (ep.hvBuffer[p][0].size() <= thread_id) {
-            ep.hvBuffer[p][0].emplace_back(static_cast<size_t>(ep.nsteps));
-            ep.hvBuffer[p][1].emplace_back(static_cast<size_t>(ep.nsteps));
-            ep.hvBuffer[p][2].emplace_back(static_cast<size_t>(ep.nsteps));
-            ep.hvBuffer[p][3].emplace_back(static_cast<size_t>(ep.nsteps));
-          }
+          if (in_vi.Format.IsInteger && ep.padBuffer[p][thread_id] == nullptr)
+            ep.padBuffer[p][thread_id] = (float *)_aligned_malloc(ep.padSizeBytes[p], FRAME_ALIGN);
+          for (auto &&buffers : ep.tmpBuffer[p])
+            if (buffers[thread_id] == nullptr)
+              buffers[thread_id] = (float *)_aligned_malloc(ep.tmpSizeBytes[p], FRAME_ALIGN);
+          for (auto &&sizes : ep.hvBuffer[p])
+            if (sizes[thread_id].empty())
+              sizes[thread_id].resize(static_cast<size_t>(ep.nsteps));
         }
       }
     }
@@ -312,7 +326,11 @@ struct VagueDenoiser final : Filter {
     );
   #endif
 
-    thread_id_store[thread_id] = false;
+    {
+      std::lock_guard<std::mutex> lock(thread_check_mutex);
+      thread_id_store[thread_id] = 0;
+    }
+    slot_released.notify_one();
     return dst;
   }
 
