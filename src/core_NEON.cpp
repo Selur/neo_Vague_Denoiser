@@ -5,6 +5,7 @@
 #ifdef NEO_VD_NEON
 #include <arm_neon.h>
 #include <cmath>
+#include "colbatch_neon.hpp"
 
 static inline void copy(const float * p1, float * p2, const int length) {
     memcpy(p2, p1, length * sizeof(float));
@@ -242,13 +243,11 @@ void filter_NEON(EngineParams& ep, unsigned int thread_id, int plane, float * sr
     }
 
     lowSize = (vLowSize0 + 1) >> 1;
-    input = src;
-    for (int j = 0; j < hLowSize0; j++) {
-      copy(input, src_stride_elements, tempIn + NPADDING, vLowSize0);
+    verticalForward<FormulaNeon>(ep, src, src_stride_elements, hLowSize0, vLowSize0, lowSize, [&](float* column) {
+      copy(column, src_stride_elements, tempIn + NPADDING, vLowSize0);
       transformStep(tempIn, tempOut, vLowSize0, lowSize, ep);
-      copy(tempOut + NPADDING, input, src_stride_elements, vLowSize0);
-      input++;
-    }
+      copy(tempOut + NPADDING, column, src_stride_elements, vLowSize0);
+    });
 
     hLowSize0 = (hLowSize0 + 1) >> 1;
     vLowSize0 = (vLowSize0 + 1) >> 1;
@@ -275,15 +274,13 @@ void filter_NEON(EngineParams& ep, unsigned int thread_id, int plane, float * sr
   while (nstepsInvert--) {
     const int idx = vLowSize[nstepsInvert] + vHighSize[nstepsInvert];
     const int idx2 = hLowSize[nstepsInvert] + hHighSize[nstepsInvert];
-    float * idx3 = src;
-    for (int i = 0; i < idx2; i++) {
-      copy(idx3, src_stride_elements, tempIn + NPADDING, idx);
+    verticalInverse<FormulaNeon>(ep, src, src_stride_elements, idx2, idx, [&](float* column) {
+      copy(column, src_stride_elements, tempIn + NPADDING, idx);
       invertStep(tempIn, tempOut, temp2, idx, ep);
-      copy(tempOut + NPADDING, idx3, src_stride_elements, idx);
-      idx3++;
-    }
+      copy(tempOut + NPADDING, column, src_stride_elements, idx);
+    });
 
-    idx3 = src;
+    float * idx3 = src;
     for (int i = 0; i < idx; i++) {
       copy(idx3, tempIn + NPADDING, idx2);
       invertStep(tempIn, tempOut, temp2, idx2, ep);

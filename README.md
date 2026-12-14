@@ -49,6 +49,8 @@ Parameters:
 
     On arm64 every value except 1 uses the NEON routines; they give the same output as the C routines.
 
+    The vertical passes of every SIMD level work on 16 neighbouring columns at once (one contiguous copy per row); each column keeps the arithmetic of its level, so the output is unchanged.
+
 ## Installation
 
 Prebuilt wheels for Windows x64, Linux x86_64 and macOS arm64 are attached to each [GitHub release](../../releases). They are meant for the pip-installed `VapourSynth` package:
@@ -59,7 +61,7 @@ pip install vapoursynth_neo_vague_denoiser-<version>-py3-none-<platform>.whl
 
 The plugin is installed into `site-packages/vapoursynth/plugins`, which VapourSynth autoloads. For other VapourSynth installs (installer, system package), copy the library from the wheel into your plugin folder manually.
 
-On arm64 (e.g. macOS) the NEON routines are used unless `opt=1`; they follow the operation order of the C routines and give the same output, about twice as fast.
+On arm64 (e.g. macOS) the NEON routines are used unless `opt=1`; they follow the operation order of the C routines and give the same output, about four times as fast.
 
 ## Compilation (Meson)
 
