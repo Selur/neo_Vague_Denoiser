@@ -1,7 +1,7 @@
 project('neo_vague_denoiser', 'cpp',
   default_options : ['buildtype=release', 'b_ndebug=if-release', 'cpp_std=c++17'],
   meson_version : '>=0.64.0',
-  version : '1.0.2'
+  version : '1.1.0'
 )
 
 cpp = meson.get_compiler('cpp')
@@ -68,8 +68,11 @@ elif par_opt.enabled()
 endif
 
 # The SIMD routines are selected at runtime, so they are built as separate
-# objects with their own instruction set flags. Other architectures (e.g. arm64) use the C routines.
+# objects with their own instruction set flags. AArch64 builds the NEON routines with the baseline flags.
 simd_libs = []
+if host_machine.cpu_family() == 'aarch64'
+  sources += 'src/core_NEON.cpp'
+endif
 if is_x86
   sse_args = []
   sse41_args = []

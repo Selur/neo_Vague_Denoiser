@@ -6,6 +6,7 @@ Usage: python3 test/test_neo_vd.py [path/to/libneo-vague-denoiser.so]
 Without arguments the plugin is expected to be autoloaded (e.g. from the
 installed wheel). Requires the vapoursynth Python module only.
 """
+import platform
 import sys
 
 import vapoursynth as vs
@@ -94,6 +95,24 @@ def main():
     for n in [7, 2, 11, 0, 5]:
         clip.get_frame(n)
     check(True, "out of order frame requests")
+
+    # 5b. On arm64 the NEON routines (opt=0) give the bytes of the C routines (opt=1); x86 SIMD rounds differently.
+    if platform.machine().lower() in ('arm64', 'aarch64'):
+        import hashlib
+
+        def digest(c):
+            h = hashlib.md5()
+            for fr in c.frames():
+                for p in range(fr.format.num_planes):
+                    h.update(bytes(fr[p]))
+            return h.hexdigest()
+
+        for fmt in (vs.YUV420P8, vs.YUV444P16, vs.GRAYS):
+            for width, height in ((WIDTH, HEIGHT), (37, 21)):
+                clip = core.std.CropAbs(checkerboard(fmt, 0.3 if fmt == vs.GRAYS else 96, 0.6 if fmt == vs.GRAYS else 160), width - width % 2, height - height % 2)
+                for kwargs in (dict(), dict(method=0), dict(method=1, nsteps=3), dict(method=2, threshold=6.0, percent=60.0)):
+                    check(digest(vd(clip, opt=0, **kwargs)) == digest(vd(clip, opt=1, **kwargs)),
+                          "%s %dx%d %r: NEON equals C" % (core.get_video_format(fmt).name, clip.width, clip.height, kwargs))
 
     # 6. Invalid arguments and unsupported formats are rejected with an error instead of a crash.
     for kwargs in [dict(threshold=0), dict(method=3), dict(nsteps=0), dict(percent=101), dict(planes=[3])]:

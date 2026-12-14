@@ -237,8 +237,18 @@ struct VagueDenoiser final : Filter {
         case 1:  cast_from_pad = cast_from_pad_AVX2<uint8_t>;  cast_to_pad = cast_to_pad_AVX2<uint8_t>;  break;
         default: cast_from_pad = cast_from_pad_AVX2<uint16_t>; cast_to_pad = cast_to_pad_AVX2<uint16_t>; break;
       }
+  #elif defined(NEO_VD_NEON)
+    // NEON is part of every AArch64 CPU; opt=1 keeps the C routines, which give the same bytes.
+    (void)CPUFlags;
+    if (opt != 1) {
+      filter = filter_NEON;
+      switch(in_vi.Format.BytesPerSample) {
+        case 1:  cast_from_pad = cast_from_pad_NEON<uint8_t>;  cast_to_pad = cast_to_pad_NEON<uint8_t>;  break;
+        default: cast_from_pad = cast_from_pad_NEON<uint16_t>; cast_to_pad = cast_to_pad_NEON<uint16_t>; break;
+      }
+    }
   #else
-    // No x86 SIMD routines on other architectures (e.g. arm64), always use the C routines.
+    // No SIMD routines on other architectures, always use the C routines.
     (void)CPUFlags;
   #endif
   }

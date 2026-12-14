@@ -47,6 +47,8 @@ Parameters:
         4 - Use up to AVX (for core)
         5 - Use up to AVX2 (for data copy)
 
+    On arm64 every value except 1 uses the NEON routines; they give the same output as the C routines.
+
 ## Installation
 
 Prebuilt wheels for Windows x64, Linux x86_64 and macOS arm64 are attached to each [GitHub release](../../releases). They are meant for the pip-installed `VapourSynth` package:
@@ -57,7 +59,7 @@ pip install vapoursynth_neo_vague_denoiser-<version>-py3-none-<platform>.whl
 
 The plugin is installed into `site-packages/vapoursynth/plugins`, which VapourSynth autoloads. For other VapourSynth installs (installer, system package), copy the library from the wheel into your plugin folder manually.
 
-On architectures without x86 SIMD (e.g. macOS arm64) only the C routines are available, `opt` has no effect there.
+On arm64 (e.g. macOS) the NEON routines are used unless `opt=1`; they follow the operation order of the C routines and give the same output, about twice as fast.
 
 ## Compilation (Meson)
 

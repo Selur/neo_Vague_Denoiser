@@ -7,6 +7,8 @@
 
 #if defined(__x86_64__) || defined(_M_X64) || defined(__i386__) || defined(_M_IX86)
   #define NEO_VD_X86 1
+#elif defined(__aarch64__) || defined(_M_ARM64)
+  #define NEO_VD_NEON 1
 #endif
 
 #ifndef _WIN32

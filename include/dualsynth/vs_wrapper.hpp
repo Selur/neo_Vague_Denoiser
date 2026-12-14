@@ -199,7 +199,7 @@ namespace VSInterface {
   }
 
   void RegisterPlugin(VSPlugin* vsplugin, const VSPLUGINAPI* vspapi) {
-    vspapi->configPlugin(Plugin::Identifier, Plugin::Namespace, Plugin::Description, VS_MAKE_VERSION(1, 0), VAPOURSYNTH_API_VERSION, 0, vsplugin);
+    vspapi->configPlugin(Plugin::Identifier, Plugin::Namespace, Plugin::Description, VS_MAKE_VERSION(1, 1), VAPOURSYNTH_API_VERSION, 0, vsplugin);
   }
 }
 
